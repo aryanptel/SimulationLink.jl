@@ -33,10 +33,11 @@ async function open(file, name) {
 const first = await open(found, "autopilot_modes");
 assert.equal(first.place, "file");
 assert.deepEqual(first.problems, []);
+// The first run also compiles. A later one can be over before this test could see the button disabled.
+const answer = page.waitForResponse(response => response.url().endsWith("/api/simulate"), { timeout: 180000 });
 await page.click("#run");
-await page.waitForFunction(() => document.querySelector("#run").disabled);
-// The first run also compiles.
-await page.waitForFunction(() => !document.querySelector("#run").disabled, null, { timeout: 180000 });
+assert.equal((await answer).status(), 200);
+await page.waitForFunction(() => !document.querySelector("#run").disabled);
 assert.equal(await page.textContent("#state"), "Ready");
 assert.deepEqual((await state()).problems, []);
 console.log("  ✓ a model opened in the browser finds the files beside it");

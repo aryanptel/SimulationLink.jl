@@ -15,9 +15,11 @@ const errors = [];
 page.on("pageerror", error => errors.push(error.message));
 await page.goto(url);
 await page.waitForSelector("path.wire", { state: "attached" });
+// The first run also compiles. A later one can be over before this test could see the button disabled.
+const answer = page.waitForResponse(response => response.url().endsWith("/api/simulate"), { timeout: 180000 });
 await page.click("#run");
-await page.waitForFunction(() => document.querySelector("#run").disabled);
-await page.waitForFunction(() => !document.querySelector("#run").disabled, null, { timeout: 180000 });
+assert.equal((await answer).status(), 200);
+await page.waitForFunction(() => !document.querySelector("#run").disabled);
 await page.evaluate(async () => { const scopes = await import("./scopes.js"); scopes.openScope("few"); });
 
 const scope = name => page.getByRole("dialog", { name: `Scope ${name}` });
