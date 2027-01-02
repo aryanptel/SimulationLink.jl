@@ -225,6 +225,7 @@ function stop_at_turn!(run::VariableRun, limit_s, segmentEnd_s)
     (; compiled, solver) = run
     (isempty(compiled.turners) || solver.opts.force_dtmin || run.repeats >= 4) &&
         return false
+    any(((runner, _),) -> may_turn_now(runner), compiled.turners) || return false
     turn_s = find_turn(run, solver.tprev, limit_s)
     turn_s === nothing && return false
     run.repeats += 1
@@ -240,7 +241,7 @@ const TURN_SAMPLES = 9      # in a step, to look for turns
 # Whether all blocks say, for each of three parts of the step, that they are far from a turn. This needs fewer
 # evaluations than looking for one. The parts differ, so that a signal with a cycle as long as the step does not seem constant.
 function is_far_from_turn(run::VariableRun, values_at, from_s, to_s)
-    turners = run.compiled.turners
+    turners = filter(((runner, _),) -> may_turn_now(runner), run.compiled.turners)
     # Most blocks cannot tell, and then there is nothing to save.
     all(((runner, _),) -> tells_turns(runner.block), turners) || return false
     last_s, before = from_s, copy(values_at(from_s))
@@ -357,7 +358,10 @@ function rate_slopes(compiled, seen)
     # Fill `column`, given a small change, or return false if that crosses a switch.
     function compare!(column, t, signedChange)
         evaluate_derivatives!(there, compiled, trial, t)
-        current_conditions(compiled) == on || return false
+        now = current_conditions(compiled)
+        all(compiled.watchers) do (runner, range)
+            view(now, range) == view(on, range) || !conditions_switch(runner.block, runner.z)
+        end || return false
         column .= (there .- here) ./ signedChange
         return true
     end

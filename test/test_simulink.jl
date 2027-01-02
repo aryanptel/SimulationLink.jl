@@ -106,8 +106,7 @@ end
 
 @testset "library blocks give the same results as Simulink" begin
     model, report = import_simulink(joinpath(FOLDER, "library.slx"), nothing; P = 1.2, I = 2)
-    @test sort([note.block for note in report.notes]) == ["external both", "pid clamping", "reset falling"]
-    @test all(note -> note.kind == :different && occursin("1%", note.message), report.notes)
+    @test sort([note.block for note in report.notes]) == String[]
     # Not with fixed steps, which would see a trigger or a reset only at the next step.
     out = simulate(model; stop = 5, reltol = 1e-8, abstol = 1e-9, maxstep = 0.0005)
     heads, data = read_reference("library.csv")
@@ -117,9 +116,7 @@ end
         signal = Embody.output_name(model, model.sources[(k, 1)])
         columns = findall(startswith(model.names[k] * "["), heads)
         found = values_at(out, signal, data[:, 1])
-        # Clamping stops the integral gradually here.
-        tolerance = any(note -> startswith(signal, note.name * "."), report.notes) ? 0.02 : 2e-3
-        same = size(found, 2) == length(columns) && maximum(abs, found - data[:, columns]) < tolerance
+        same = size(found, 2) == length(columns) && maximum(abs, found - data[:, columns]) < 2e-3
         same || @info "different from Simulink" signal
         @test same
         compared += 1

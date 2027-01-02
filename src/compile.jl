@@ -132,9 +132,13 @@ end
 function run_turning!(runner::BlockRunner, values)
     fill!(values, 0)
     runner.gate.active &&
-        turning_values!(values, runner.block, runner.z, runner.u, runner.clock[])
+        turning_values!(values, runner.block, runner.x, runner.z, runner.u, runner.clock[])
     return nothing
 end
+
+may_turn_now(runner::BlockRunner) = runner.gate.active && turns_matter(runner.block, runner.z)
+# Whether an event is about to change what a block remembers.
+memory_will_change(runner::BlockRunner, on, wasOn) = events_change_memory(runner.block) && on != wasOn
 
 # Nothing happens in a block that does not run, nor when it starts.
 function run_conditions!(runner::BlockRunner, wasOn, mode)

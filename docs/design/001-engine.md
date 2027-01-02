@@ -32,9 +32,12 @@ given by functions, and a block defines only the ones it needs.
 | `update!(znext, b, x, z, u, t)` | Compute the next discrete state | keeps `z` |
 | `condition_count(b)` | How many conditions the solver must watch | 0 |
 | `conditions!(on, b, x, z, u, t)` | Say which conditions hold | does nothing |
-| `event!(x, b, k, on, z, u, t)` | Change `x` when condition `k` has changed | does nothing |
+| `event!(x, b, k, on, z, u, t)` | Change `x` or `z` when condition `k` has changed | does nothing |
 | `turn_count(b)` | How many values the solver must watch for a turn | 0 |
-| `turning_values!(values, b, z, u, t)` | Compute those values | does nothing |
+| `turning_values!(values, b, x, z, u, t)` | Compute those values | does nothing |
+| `turns_matter(b, z)` | Does any of them matter at the moment? | `true` |
+| `conditions_switch(b, z)` | Could a condition change what the block does within a step? | `true` |
+| `events_change_memory(b)` | May `event!` change `z`? | `false` |
 | `tells_turns(b)` | Does `may_turn` say anything for this block? | `false` |
 | `may_turn(b, before, after, passed_s)` | May those values turn close to this part of a step? | `true` |
 | `start!(x, z, b, u, t)` | Set states from the first inputs | does nothing |
@@ -189,6 +192,10 @@ nothing changes.
   It looks at nine times in each step, so a turn and back between two of them can be missed. Fixed steps do not
   look for turns. A `RateLimiter` is asked first, for three parts of the step: if its input changes at less than half of
   both rates in all of them, the solver does not look further.
+- The integral of a continuous `PID` with clamping would switch on and off without end while the error pushes the output
+  against a limit and the proportional part pulls it back. So the block holds the output at the limit, which is the
+  average of that, and watches where the output would turn back with a free integral. There it leaves the limit.
+  Beyond a limit, it watches whether the output or the error comes back for a moment.
 - Some systems switch back and forth without end, such as `x' = -sign(x)` at zero.
   After 60 crossings very close together, the engine takes steps of `maxstep / 20` and
   accepts their error, until the switching stops.

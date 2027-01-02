@@ -136,9 +136,7 @@ end
 function anti_windup!(c, settings, sampled)
     method = text_of(c, "AntiWindupMode")
     need(c, "AntiWindupMode", ANTI_WINDUP...)
-    if method == "clamping"
-        sampled || push!(c.remarks, "its integral slows to a stop as the output goes 1% beyond a limit, but stops at once in Simulink")
-    elseif method == "back-calculation"
+    if method == "back-calculation"
         pull = scalar(c, "Kb")
         pull == 0 && return "none"
         pull > 0 || throw(ArgumentError("its back-calculation gain is negative"))

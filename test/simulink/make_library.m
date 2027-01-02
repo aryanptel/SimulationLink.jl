@@ -4,11 +4,13 @@
 %
 % Each block has an output of the model, and library.csv has the values that Simulink gives. It needs the DSP System
 % Toolbox for the Sample and Hold. Made with R2026a.
+%
+% The steps are short, because Simulink sees only at the next step that clamping stops the integral of a PID Controller.
 
 model = 'library'; P = 1.2; I = 2;
 load_system('simulink'); load_system('simulink_extras'); load_system('dspsigops');
 new_system(model); load_system(model);
-set_param(model, 'Solver', 'ode45', 'StopTime', '5', 'RelTol', '1e-9', 'AbsTol', '1e-10', 'MaxStep', '0.001', ...
+set_param(model, 'Solver', 'ode45', 'StopTime', '5', 'RelTol', '1e-9', 'AbsTol', '1e-10', 'MaxStep', '0.0001', ...
     'ReturnWorkspaceOutputs', 'on', 'SaveFormat', 'Structure', 'OutputOption', 'SpecifiedOutputTimes', ...
     'OutputTimes', '0.013:0.05:5', 'UnconnectedInputMsg', 'none', 'UnconnectedOutputMsg', 'none', 'Creator', 'Embody');
 

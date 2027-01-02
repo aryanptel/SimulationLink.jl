@@ -142,13 +142,17 @@ condition_count(::AbstractBlock) = 0
 Write whether each condition holds, as a `Bool`. It may read any input.
 """
 conditions!(on, ::AbstractBlock, x, z, u, t) = nothing
+# Whether the outputs or rates change with a condition before `event!` or `accept!` was told, with this discrete state.
+conditions_switch(::AbstractBlock, z) = true
 
 """
     event!(x, block, k, on, z, u, t)
 
-Called when condition `k` has changed to `on`. May change the continuous state `x`.
+Called when condition `k` has changed to `on`. May change the states `x` and `z`.
 """
 event!(x, ::AbstractBlock, k, on, z, u, t) = nothing
+# Whether it changes `z`, so that the model must be evaluated again.
+events_change_memory(::AbstractBlock) = false
 
 """
 Number of values a block watches for a turn. The solver also stops where one of them has a highest or lowest
@@ -162,6 +166,10 @@ turn_count(::AbstractBlock) = 0
 Write the values whose turns matter. They must change smoothly between events.
 """
 turning_values!(values, ::AbstractBlock, z, u, t) = nothing
+# A block whose values depend on its continuous state extends this one instead.
+turning_values!(values, block::AbstractBlock, x, z, u, t) = turning_values!(values, block, z, u, t)
+# Whether a turn can matter at all, with this discrete state. If not, the solver does not look for one.
+turns_matter(::AbstractBlock, z) = true
 
 """
     may_turn(block, before, after, passed_s)

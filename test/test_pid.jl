@@ -66,7 +66,7 @@ end
 
 @testset "limits" begin
     # The error is 1, then -1 from t = 3. The output reaches its limit of 2 at t = 1.
-    integral = Dict("none" => 3.0, "clamping" => 1.02, "back-calculation" => 2 - exp(-2))
+    integral = Dict("none" => 3.0, "clamping" => 1.0, "back-calculation" => 2 - exp(-2))
     for method in METHODS, solver in ("variable", "stiff")
 
         model = build(
@@ -86,6 +86,16 @@ end
             "c" => PID(4, 4; upper = 1.5, anti_windup = "clamping")],
         ["e.out" => "neg.t", "neg.out" => "c.in"])
     @test length(simulate(model; stop = 5).time) < 500
+
+    # Exact. The output comes back to the limit of 3 at t = 0.5. From then on, the integral can make up for the falling
+    # error, which holds the output there, until t = 1, where 4 * 0.5 = 4 * (1 - 0.5t).
+    model = build(
+        ["e" => Clock(), "neg" => Formula("1 - 0.5*t"; inputs = "t"),
+            "c" => PID(4, 4; upper = 3, anti_windup = "clamping")],
+        ["e.out" => "neg.t", "neg.out" => "c.in"])
+    result = simulate(model; stop = 5)
+    @test result["c.out"] ≈ [t <= 1 ? 3 : 3 - (t - 1)^2 for t in result.time] atol = 1e-6
+    @test length(result.time) < 100
 
     # In a loop whose actuator is limited, anti-windup reduces the overshoot.
     function overshoot(method; period = 0)
@@ -241,6 +251,89 @@ end
     @test_throws "unknown anti-windup" PID(1; anti_windup = "magic")
     @test_throws "`tracking` must be" PID(1; tracking = -1)
     @test_throws "period" PID(1; period = -1)
+end
+
+
+# The output of a continuous block with clamping, with steps so short that the integral can stop and go on without end.
+function clamped_by_steps(error, Kp, Ki, lower, upper, stop; step = 1e-5)
+    integral, outputs = 0.0, Float64[]
+    for t in 0:step:stop
+        wanted = Kp * error(t) + integral
+        push!(outputs, clamp(wanted, lower, upper))
+        rate = Ki * error(t + step / 2)
+        (wanted > upper && rate > 0 || wanted < lower && rate < 0) || (integral += step * rate)
+    end
+    return outputs
+end
+
+@testset "clamping stops the integral at once" begin
+    clamping(Kp, Ki; options...) = PID(Kp, Ki; anti_windup = "clamping", options...)
+    cases = [("2 * sin(3 * t) + 0.3", t -> 2sin(3t) + 0.3, 1, 2, -1, 1.5),       # from the issue
+        ("1 + 0.6 * sin(5 * t) + 0.5 * sin(1.3 * t)", t -> 1 + 0.6sin(5t) + 0.5sin(1.3t), 2, 3, -1, 2.5),
+        ("-1 - 0.8 * cos(4 * t)", t -> -1 - 0.8cos(4t), 1, 5, -1.2, Inf),
+        ("cos(2 * t) + 0.2 * sin(17 * t)", t -> cos(2t) + 0.2sin(17t), 3, 20, -2, 2),
+        ("cos(3 * t)", t -> cos(3t), -2, -4, -1, 1.5),                           # gains below 0
+        ("sin(2 * t)", t -> sin(2t), 0, 3, -0.5, 0.7),                           # only an integral
+        # While the integral stands still, steps are long. In one of them, the output leaves the limit and comes back.
+        ("0.475 + 2.098 * sin(1.755 * t + 5.262) - 0.146 * sin(4.576 * t + 0.78) + 1.831 * sin(14.184 * t + 4.509)",
+            t -> 0.475 + 2.098sin(1.755t + 5.262) - 0.146sin(4.576t + 0.78) + 1.831sin(14.184t + 4.509),
+            0, 14.41, -1.596, 0.1442),
+        ("-0.43 + 1.59 * sin(1.77 * t + 4.6) + 1.01 * sin(5.43 * t + 3.98) - 1.93 * sin(16.01 * t + 5.56)",
+            t -> -0.43 + 1.59sin(1.77t + 4.6) + 1.01sin(5.43t + 3.98) - 1.93sin(16.01t + 5.56), 1.92, 5.12, -1.28, 1.8)]
+    for (formula, error, Kp, Ki, lower, upper) in cases, method in ("variable", "stiff")
+        model = build(["t" => Clock(), "e" => Formula(formula; inputs = "t"),
+                "c" => clamping(Kp, Ki; lower, upper)], ["t.out" => "e.t", "e.out" => "c.in"])
+        result = simulate(model; stop = 5, method, reltol = 1e-7, abstol = 1e-8)
+        # Its own error is up to 4e-4, and 4e-5 with steps of 1e-6.
+        expected = clamped_by_steps(error, Kp, Ki, lower, upper, 5)
+        found = [expected[round(Int, t / 1e-5) + 1] for t in result.time]
+        @test result["c.out"] ≈ found atol = 5e-4 norm = x -> maximum(abs, x)
+        @test length(result.time) < 700
+    end
+
+    # Each element of a vector on its own, and after a reset while one is at its limit.
+    model = build(["t" => Clock(), "e1" => Formula("2 * sin(3 * t)"; inputs = "t"),
+            "e2" => Formula("cos(2 * t)"; inputs = "t"), "e" => Mux(2),
+            "again" => Step(time = 2.2, before = 0, after = 1),
+            "c" => clamping(1, 2; lower = -1, upper = 1.5, size = (2,), reset = "rising")],
+        ["t.out" => "e1.t", "t.out" => "e2.t", "e1.out" => "e.in1", "e2.out" => "e.in2", "e.out" => "c.in",
+            "again.out" => "c.reset"])
+    result = simulate(model; stop = 5)
+    for (k, error) in enumerate((t -> 2sin(3t), t -> cos(2t)))
+        before = clamped_by_steps(error, 1, 2, -1, 1.5, 2.2)
+        after = clamped_by_steps(t -> error(t + 2.2), 1, 2, -1, 1.5, 2.8)
+        late = result.time .> 2.2
+        @test all(abs(y - before[round(Int, t / 1e-5) + 1]) < 3e-4
+        for (t, y) in zip(result.time[.!late][1:(end - 1)], result["c.out"][.!late, k]))
+        @test all(abs(y - after[round(Int, (t - 2.2) / 1e-5) + 1]) < 3e-4
+        for (t, y) in zip(result.time[late], result["c.out"][late, k]))
+    end
+end
+
+@testset "clamping in a loop, and going on in the middle" begin
+    function loop()
+        build(["r" => Sine(amplitude = 3, frequency = 1.3), "e" => Sum("+-"),
+                "c" => PID(2, 6, 0.1; filter = 30, lower = -1, upper = 1.2, anti_windup = "clamping"),
+                "plant" => TransferFunction([2], [0.5, 1])],
+            ["r.out" => "e.in1", "plant.out" => "e.in2", "e.out" => "c.in", "c.out" => "plant.in"])
+    end
+    precise = (reltol = 1e-9, abstol = 1e-10)
+    whole = simulate(loop(); stop = 10, precise...)["plant.out"][end]
+    @test simulate(loop(); stop = 10)["plant.out"][end] ≈ whole atol = 1e-4
+    @test simulate(loop(); stop = 10, method = "stiff", precise...)["plant.out"][end] ≈ whole atol = 1e-7
+    @test simulate(loop(); stop = 10, step = 0.001)["plant.out"][end] ≈ whole atol = 1e-2
+    for t in (1.0, 1.7, 3.4)
+        half = final_state(simulate(loop(); stop = t, precise...))
+        @test simulate(loop(); from = half, stop = 10, precise...)["plant.out"][end] ≈ whole atol = 1e-7
+        point = operating_point(loop(); time = t, precise...)
+        @test simulate(loop(); from = point, start = t, stop = 10, precise...)["plant.out"][end] ≈ whole atol = 1e-7
+    end
+
+    # After a jump of the error, the output changes at the same moment.
+    model = build(["e" => Step(time = 3, before = 1, after = -1),
+            "c" => PID(1, 1; upper = 2, anti_windup = "clamping")], ["e.out" => "c.in"])
+    result = simulate(model; stop = 5)
+    @test result["c.out"][result.time .== 3] ≈ [2, 0] atol = 1e-9
 end
 
 end

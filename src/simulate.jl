@@ -233,8 +233,11 @@ function settle!(compiled::CompiledModel, x, t; hold = false)
     for k in 1:10
         # Later an event may have moved a state away from its limit, such as a reset.
         conditions_changed!(compiled, x, t, :decide; hold = hold && k == 1)
+        remembers = compiled.on != compiled.wasOn && any(compiled.watchers) do (runner, range)
+            memory_will_change(runner, view(compiled.on, range), view(compiled.wasOn, range))
+        end
         run_events!(compiled)
-        compiled.x == x && return nothing   # an event or an enabled subsystem may have changed it
+        compiled.x == x && !remembers && return nothing   # an event or an enabled subsystem may have changed it
         copyto!(x, compiled.x)
     end
     return nothing
